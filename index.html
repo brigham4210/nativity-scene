@@ -331,15 +331,17 @@ function recolor(mesh, test) {
 // bend a standing model forward (toward +z) above a given fraction of its height, easing in over a band
 // so there's no crease: [[at, angle], ...] from the highest joint down (e.g. neck, then waist)
 function bendModel(obj, bends) {
-  obj.traverse(m => {
-    if (!m.isMesh) return;
-    const g = m.geometry = m.geometry.clone(), p = g.attributes.position, n = g.attributes.normal;
-    g.computeBoundingBox(); const { min, max } = g.boundingBox, hgt = max.y - min.y;
-    for (const [at, ang] of bends) {
-      const py = min.y + at * hgt, band = 0.12 * hgt;
-      let pz = 0, c = 0; // pivot depth: average z of vertices near the joint
-      for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - py) < 0.02 * hgt) { pz += p.getZ(i); c++; }
-      pz = c ? pz / c : 0;
+  const meshes = []; obj.traverse(m => { if (m.isMesh) { m.geometry = m.geometry.clone(); meshes.push(m); } });
+  let minY = Infinity, maxY = -Infinity; // one frame for every mesh of the model (patches included)
+  for (const m of meshes) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < minY) minY = y; if (y > maxY) maxY = y; } }
+  const hgt = maxY - minY;
+  for (const [at, ang] of bends) {
+    const py = minY + at * hgt, band = 0.12 * hgt;
+    let pz = 0, c = 0; // pivot depth: average z of vertices near the joint
+    for (const m of meshes) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - py) < 0.02 * hgt) { pz += p.getZ(i); c++; } }
+    pz = c ? pz / c : 0;
+    for (const m of meshes) {
+      const p = m.geometry.attributes.position, n = m.geometry.attributes.normal;
       for (let i = 0; i < p.count; i++) {
         const y = p.getY(i); if (y <= py) continue;
         const a = ang * Math.min(1, (y - py) / band), ca = Math.cos(a), sa = Math.sin(a), dy = y - py, dz = p.getZ(i) - pz;
@@ -347,8 +349,8 @@ function bendModel(obj, bends) {
         if (n) { const ny = n.getY(i), nz = n.getZ(i); n.setY(i, ny * ca - nz * sa); n.setZ(i, ny * sa + nz * ca); }
       }
     }
-    p.needsUpdate = true; if (n) n.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere();
-  });
+  }
+  for (const m of meshes) { const g = m.geometry; g.attributes.position.needsUpdate = true; if (g.attributes.normal) g.attributes.normal.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere(); }
 }
 // re-pose a fixed model's arms: each arm's vertices (outside the seam where sleeve meets body) turn at
 // the elbow, then at the shoulder, eased in over each joint so the sleeve doesn't tear. Model space, +z = front.
@@ -389,6 +391,19 @@ function poseArms(obj, { crease, top, bottom, shoulder, elbow, lift, bendUp, inw
   });
   return pt => { const c = pt.clone(); move(c, null, true); return c; };
 }
+// squash the part of a loaded model inside a box (in its group's space, floor at y = 0) down toward the floor
+function squashRegion(m, { x0, x1, z0, z1, top }, f) {
+  const k = m.scale.x, o = m.position;
+  m.traverse(c => {
+    if (!c.isMesh) return;
+    const g = c.geometry = c.geometry.clone(), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const X = o.x + k * p.getX(i), Y = o.y + k * p.getY(i), Z = o.z + k * p.getZ(i);
+      if (X > x0 && X < x1 && Z > z0 && Z < z1 && Y < top) p.setY(i, (Y * f - o.y) / k);
+    }
+    p.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingBox(); g.computeBoundingSphere();
+  });
+}
 // a model at real size: h = height in metres; it stands on the ground facing (fx, fz)
 function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend, arms, mirror = false, sink = 0, center = false, parent, onload } = {}) {
   const g = new THREE.Group();
@@ -399,6 +414,7 @@ function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend
     const m = src.clone(true);
     if (trim) trimBelow(m, trim);
     const handAt = arms ? poseArms(m, arms) : null;
+    if (arms?.patch) arms.patch(m); // cloth over the gaps the moved arms leave in the body
     if (bend) bendModel(m, bend);
     const box = new THREE.Box3().setFromObject(m), k = h / (box.max.y - box.min.y);
     m.scale.setScalar(k);
@@ -409,24 +425,33 @@ function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend
 }
 
 // the holy family
+const MANGER_LOW = 0.7; // the manger's height scale (its hay sits at 1.02 m before squashing)
 // Mary kneels at the manger's side, bowed over the child with her hands reaching in to him
 const mary = figure('palestinian-woman-in-embroidered-dress', {
-  h: 1.62, x: -0.86, z: 0.12, fx: 0, fz: 0.15, sink: 0.27, bend: [[0.84, 0.32], [0.56, 0.36]],
-  arms: { crease: y => y >= 0 ? 0.228 - 0.17 * y : 0.25, top: 0.46, bottom: -0.32, shoulder: [0.19, 0.42], elbow: [0.215, 0.12], lift: 1.2, bendUp: 0.05, inward: 0.3 }
+  h: 1.62, x: -0.74, z: 0.1, fx: 0, fz: 0.1, sink: 0.3, bend: [[0.84, 0.32], [0.56, 0.46]],
+  arms: { crease: y => y >= 0 ? 0.228 - 0.17 * y : 0.25, top: 0.46, bottom: -0.27, shoulder: [0.19, 0.42], elbow: [0.215, 0.12], lift: 1.05, bendUp: 0.05, inward: 0.32,
+    patch: m => { // the model has no robe surface under her arms, so cover each side where the arm hung
+      const cloth = new THREE.MeshStandardMaterial({ color: '#2a1a19', roughness: 0.95 });
+      for (const sx of [-1, 1]) {
+        const geo = new THREE.CapsuleGeometry(0.065, 0.52, 6, 14);
+        geo.applyMatrix4(new THREE.Matrix4().makeRotationZ(sx * 0.17).setPosition(sx * 0.21, 0.01, -0.005));
+        const mesh = new THREE.Mesh(geo, cloth); mesh.castShadow = mesh.receiveShadow = true; m.add(mesh);
+      }
+    } }
 });
 // Joseph stands just behind the manger with his staff, head bowed toward the child (mirrored so the staff is in his far hand)
 figure('shepherd-character', { h: 1.8, x: 0.25, z: -0.78, fx: 0.05, fz: 0.3, bend: [[0.84, 0.42], [0.58, 0.1]], mirror: true });
 // the child lies in the manger, face up
 const manger = new THREE.Group(); scene.add(manger);
 const baby = figure('realistic-newborn-baby', { h: 0.5, center: true, parent: manger, onload: m => m.traverse(o => { if (o.isMesh && o.material.map) recolor(o, (r, g, b) => g > r + 18 && b > r + 8) }) });
-baby.position.set(0, 1.06, 0); baby.rotation.y = Math.PI / 2; baby.userData.pivot.rotation.set(-Math.PI / 2, -0.6, 0);
+baby.position.set(0, 1.02 * MANGER_LOW + 0.04, 0); baby.rotation.y = Math.PI / 2; baby.userData.pivot.rotation.set(-Math.PI / 2, -0.6, 0);
 {
   // the stable model has its own X-legged manger full of hay, centred here; the child lies in it
   // the baby lies along the manger, head toward -x, face up
   // (its knit cap is recoloured from mint to undyed cloth)
-  const g = glow('#ffd28a', 2.6, 0.6); g.position.set(-0.1, 1.15, 0); manger.add(g); manger.userData.glow = g;
+  const g = glow('#ffd28a', 2.6, 0.6); g.position.set(-0.1, 1.02 * MANGER_LOW + 0.13, 0); manger.add(g); manger.userData.glow = g;
 }
-const childLight = new THREE.PointLight('#ffc27a', 6, 0, 2); childLight.position.set(0, 1.7, 0.6);
+const childLight = new THREE.PointLight('#ffc27a', 6, 0, 2); childLight.position.set(0, 1.02 * MANGER_LOW + 0.65, 0.6);
 childLight.castShadow = true; childLight.shadow.mapSize.set(1024, 1024); childLight.shadow.bias = -0.004; childLight.shadow.camera.near = 0.2;
 scene.add(childLight);
 
@@ -467,7 +492,8 @@ figure('dromedary-camel', { h: 2.0, x: 7.8, z: 3.4, fx: 3, fz: -2 });
 const fill = new THREE.PointLight('#ffb870', 4, 0, 2); fill.position.set(1.6, 2.1, 3.0); scene.add(fill);
 
 // the stable itself (CC0 model); the hand-built frame stays hidden, its lantern stays lit
-figure('wooden-nativity-stable', { h: 4.6, x: 0, z: -0.04, fx: 0, fz: 10 });
+// its built-in manger is about 1 m tall, so it's squashed to a trough-like 0.7 m (MANGER_LOW)
+figure('wooden-nativity-stable', { h: 4.6, x: 0, z: -0.04, fx: 0, fz: 10, onload: m => squashRegion(m, { x0: -0.8, x1: 0.8, z0: -0.62, z1: 0.66, top: 1.2 }, MANGER_LOW) });
 stable.children.forEach(c => { if (!c.children.length) c.visible = false; });
 
 // ---------- angel, appearing to the shepherds in the field (Luke 2:9) ----------
