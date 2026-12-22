@@ -17,4 +17,12 @@ The people and animals are free CC0 models; the stable, manger, sky, star and li
 - Figures and animals: free models from [Mint.gg](https://mint.gg/free-3d-models), CC0 1.0. Files in `models/mint/`.
 - Ground: "Dry Ground Rocks" by Rob Tuytel, [Poly Haven](https://polyhaven.com/a/dry_ground_rocks), CC0 1.0. Files in `models/ground/`.
 
-It's one `index.html` (plus the `models/` folder) with no build step; three.js loads from a CDN. Open it through any web server to run it locally.
+## Running it locally
+
+Double-click `index.html` to open it straight from the folder (an internet connection is still needed, since three.js loads from a CDN). Browsers block a local page from fetching the `.glb` files, so in that case the page reads packed copies from `models/packed/`. After adding or changing a model, rebuild them with:
+
+```bash
+python3 tools/pack-offline.py
+```
+
+Served from a web address (like GitHub Pages), the page loads the `.glb` files directly. There's no build step.

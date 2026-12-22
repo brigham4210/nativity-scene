@@ -134,6 +134,15 @@ const glow = (color, size, opacity = 1, tex = glowTex) => {
   s.scale.set(size, size, 1); s.userData.fx = true; return s;
 };
 
+// opened by double-clicking index.html? Browsers then block fetching the model files, but still run
+// <script> files, so the models are read from the packed .js copies (see tools/pack-offline.py)
+const LOCAL = location.protocol === 'file:';
+const packed = key => new Promise((res, rej) => {
+  const s = document.createElement('script'); s.src = `models/packed/${key}.js`;
+  s.onload = () => res(window.PACKED[key]); s.onerror = () => rej(new Error('missing ' + s.src)); document.head.appendChild(s);
+});
+const b64buf = b => { const s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a.buffer; };
+
 // ---------- sky ----------
 const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
@@ -170,7 +179,10 @@ const H = (x, z) => {
     c.copy(a).lerp(b, 0.5 + 0.5 * Math.sin(x * 0.31 + Math.cos(z * 0.27) * 2)); col.push(c.r, c.g, c.b);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.computeVertexNormals();
-  const tl = new THREE.TextureLoader(), tex = f => { const t = tl.load('models/ground/dry_ground_rocks_' + f + '_1k.jpg'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(80, 80); t.anisotropy = 8; return t; };
+  const tl = new THREE.TextureLoader(), tex = f => {
+    const file = 'dry_ground_rocks_' + f + '_1k.jpg'; let t;
+    if (LOCAL) { t = new THREE.Texture(); packed('ground/' + file).then(u => { const i = new Image(); i.onload = () => { t.image = i; t.needsUpdate = true; }; i.src = u; }); }
+    else t = tl.load('models/ground/' + file); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(80, 80); t.anisotropy = 8; return t; };
   const gmap = tex('diff'); gmap.colorSpace = THREE.SRGBColorSpace;
   const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: gmap, normalMap: tex('nor_gl'), roughnessMap: tex('rough'), roughness: 1 }));
   ground.receiveShadow = true; ground.userData.noCast = true; scene.add(ground);
@@ -279,23 +291,21 @@ let pending = 0, started = 0;
 const mb = b => (b / 1048576).toFixed(1);
 function progress() {
   const l = Object.values(got).reduce((a, b) => a + b, 0), t = Object.values(size).reduce((a, b) => a + b, 0);
-  if (t) { bar.style.width = Math.min(100, l / t * 100) + '%'; lmsg.textContent = `Bringing in the figures… ${mb(l)} of ${mb(t)} MB`; }
+  if (LOCAL) { const n = started - pending; bar.style.width = n / started * 100 + '%'; lmsg.textContent = `Bringing in the figures… ${n} of ${started}`; }
+  else if (t) { bar.style.width = Math.min(100, l / t * 100) + '%'; lmsg.textContent = `Bringing in the figures… ${mb(l)} of ${mb(t)} MB`; }
   if (started && !pending) {
     if (failed.length) { lmsg.textContent = `${failed.length} of the figures could not load. Check your connection and reload the page.`; setTimeout(() => loadEl.classList.add('done'), 6000); }
     else loadEl.classList.add('done');
   }
 }
-if (location.protocol === 'file:') {
-  lmsg.innerHTML = 'This scene has to be opened from a web address: browsers won\u2019t load 3D models from files on your computer.<br><br><a href="https://brigham4210.github.io/nativity-scene/">Open the live scene</a>';
-  document.getElementById('bar').hidden = true;
-}
 const loadModel = name => modelCache[name] ||= new Promise((res, rej) => {
   pending++; started++;
-  gltfLoader.load(`models/mint/${name}.glb`, g => {
+  const done = g => {
     g.scene.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; if (m.material.map) m.material.map.anisotropy = 8; } });
     got[name] = size[name] || got[name] || 0; pending--; progress(); res(g.scene);
-  }, x => { got[name] = x.loaded; if (x.total) size[name] = x.total; progress(); },
-  e => { pending--; failed.push(name); console.error(name, e); if (location.protocol !== 'file:') progress(); rej(e); });
+  }, fail = e => { pending--; failed.push(name); console.error(name, e); progress(); rej(e); };
+  if (LOCAL) packed('mint/' + name).then(b => gltfLoader.parse(b64buf(b), '', done, fail), fail);
+  else gltfLoader.load(`models/mint/${name}.glb`, done, x => { got[name] = x.loaded; if (x.total) size[name] = x.total; progress(); }, fail);
 });
 // drop the triangles in the lowest part of a model (e.g. a display stand)
 function trimBelow(obj, frac) {
