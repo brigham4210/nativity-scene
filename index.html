@@ -351,9 +351,10 @@ function bendModel(obj, bends) {
   });
 }
 // a model at real size: h = height in metres; it stands on the ground facing (fx, fz)
-function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend, mirror = false, center = false, parent, onload } = {}) {
+function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend, mirror = false, sink = 0, center = false, parent, onload } = {}) {
   const g = new THREE.Group();
   if (parent) { parent.add(g); g.position.set(x, 0, z); } else place(g, x, z, fx, fz);
+  g.position.y -= sink; // sunk into the straw: a kneeling figure, robe pooled at the floor
   const pivot = new THREE.Group(); pivot.rotation.y = yaw; if (mirror) pivot.scale.x = -1; g.add(pivot); g.userData.pivot = pivot;
   loadModel(name).then(src => {
     const m = src.clone(true);
@@ -368,8 +369,8 @@ function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend
 }
 
 // the holy family
-// Mary bows over the child's head, gazing down at him; Joseph leans in on his staff from the other side
-figure('palestinian-woman-in-embroidered-dress', { h: 1.62, x: -0.95, z: 0.55, fx: -0.25, fz: 0, bend: [[0.84, 0.35], [0.56, 0.38]] });
+// Mary kneels at the child's head, bowed and gazing down at him; Joseph leans in on his staff from the other side
+figure('palestinian-woman-in-embroidered-dress', { h: 1.62, x: -0.9, z: 0.5, fx: -0.25, fz: 0, sink: 0.36, bend: [[0.84, 0.28], [0.56, 0.5]] });
 figure('shepherd-character', { h: 1.8, x: 0.85, z: -0.5, fx: -0.1, fz: 0.05, bend: [[0.84, 0.28], [0.58, 0.1]], mirror: true }); // mirrored so the staff is in his far hand
 
 // the child in the manger
