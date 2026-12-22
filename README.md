@@ -10,4 +10,6 @@ An interactive 3D nativity scene built with [three.js](https://threejs.org): a w
 - Buttons (or keys 1–5) jump to Stable, Manger, Shepherds, Magi and Star views
 - "Drift" toggles slow auto-rotation
 
+Figures are sculpted procedurally in code (faces, hands, draped robes); no model files are needed.
+
 It's a single `index.html` with no build step; three.js loads from a CDN. Open it through any web server to run it locally.
