@@ -350,8 +350,47 @@ function bendModel(obj, bends) {
     p.needsUpdate = true; if (n) n.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere();
   });
 }
+// re-pose a fixed model's arms: each arm's vertices (outside the seam where sleeve meets body) turn at
+// the elbow, then at the shoulder, eased in over each joint so the sleeve doesn't tear. Model space, +z = front.
+// Returns a function that moves any model-space point the same way (to find where the hands end up).
+function poseArms(obj, { crease, top, bottom, shoulder, elbow, lift, bendUp, inward, maxEdge = 0.11 }) {
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const X = V(1, 0, 0), Y = V(0, 1, 0), q = new THREE.Quaternion(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), I = new THREE.Quaternion();
+  const move = (pos, nrm, inArm) => {
+    const s = Math.sign(pos.x) || 1, y = pos.y;
+    const ws = inArm ? ss(shoulder[1] + 0.04, shoulder[1] - 0.08, y) : 0, we = inArm ? ss(elbow[1] + 0.04, elbow[1] - 0.04, y) : 0;
+    if (we > 0) { // forearm: up toward the front, then inward toward the other hand
+      qa.setFromAxisAngle(X, -bendUp); qb.setFromAxisAngle(Y, -s * inward); q.copy(qb).multiply(qa); q.copy(I.clone().slerp(q, we));
+      const pv = V(s * elbow[0], elbow[1], 0); pos.sub(pv).applyQuaternion(q).add(pv); nrm?.applyQuaternion(q);
+    }
+    if (ws > 0) { // whole arm swings forward at the shoulder
+      q.setFromAxisAngle(X, -lift); q.copy(I.clone().slerp(q, ws));
+      const pv = V(s * shoulder[0], shoulder[1], 0); pos.sub(pv).applyQuaternion(q).add(pv); nrm?.applyQuaternion(q);
+    }
+  };
+  const isArm = (x, y) => y < top && y > bottom && Math.abs(x) > crease(y);
+  obj.traverse(m => {
+    if (!m.isMesh) return;
+    const g = m.geometry = m.geometry.clone(), p = g.attributes.position, n = g.attributes.normal, v = V(0, 0, 0), w = V(0, 0, 0), moved = new Uint8Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i); const arm = isArm(v.x, v.y); if (!arm) continue;
+      if (n) w.fromBufferAttribute(n, i);
+      move(v, n ? w : null, true); p.setXYZ(i, v.x, v.y, v.z); if (n) n.setXYZ(i, w.x, w.y, w.z); moved[i] = 1;
+    }
+    // drop the triangles stretched between a moved sleeve and the body (they'd show as a web under the arm)
+    const idx = g.index ? g.index.array : Array.from({ length: p.count }, (_, i) => i), keep = [], A = V(0, 0, 0), B = V(0, 0, 0), C = V(0, 0, 0);
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i], b = idx[i + 1], c = idx[i + 2];
+      if ((moved[a] + moved[b] + moved[c]) % 3) { A.fromBufferAttribute(p, a); B.fromBufferAttribute(p, b); C.fromBufferAttribute(p, c); if (Math.max(A.distanceTo(B), B.distanceTo(C), C.distanceTo(A)) > maxEdge) continue; }
+      keep.push(a, b, c);
+    }
+    g.setIndex(keep);
+    p.needsUpdate = true; if (n) n.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere();
+  });
+  return pt => { const c = pt.clone(); move(c, null, true); return c; };
+}
 // a model at real size: h = height in metres; it stands on the ground facing (fx, fz)
-function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend, mirror = false, sink = 0, center = false, parent, onload } = {}) {
+function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend, arms, mirror = false, sink = 0, center = false, parent, onload } = {}) {
   const g = new THREE.Group();
   if (parent) { parent.add(g); g.position.set(x, 0, z); } else place(g, x, z, fx, fz);
   g.position.y -= sink; // sunk into the straw: a kneeling figure, robe pooled at the floor
@@ -359,28 +398,32 @@ function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend
   loadModel(name).then(src => {
     const m = src.clone(true);
     if (trim) trimBelow(m, trim);
+    const handAt = arms ? poseArms(m, arms) : null;
     if (bend) bendModel(m, bend);
     const box = new THREE.Box3().setFromObject(m), k = h / (box.max.y - box.min.y);
     m.scale.setScalar(k);
     m.position.set(-(box.min.x + box.max.x) / 2 * k, center ? -(box.min.y + box.max.y) / 2 * k : -box.min.y * k, -(box.min.z + box.max.z) / 2 * k);
-    pivot.add(m); onload?.(m);
+    pivot.add(m); onload?.(m, handAt);
   });
   return g;
 }
 
 // the holy family
-// Mary kneels at the child's head, bowed and gazing down at him; Joseph leans in on his staff from the other side
-figure('palestinian-woman-in-embroidered-dress', { h: 1.62, x: -0.9, z: 0.5, fx: -0.25, fz: 0, sink: 0.36, bend: [[0.84, 0.28], [0.56, 0.5]] });
-figure('shepherd-character', { h: 1.8, x: 0.85, z: -0.5, fx: -0.1, fz: 0.05, bend: [[0.84, 0.28], [0.58, 0.1]], mirror: true }); // mirrored so the staff is in his far hand
-
-// the child in the manger
+// Mary kneels at the manger's side, bowed over the child with her hands reaching in to him
+const mary = figure('palestinian-woman-in-embroidered-dress', {
+  h: 1.62, x: -0.86, z: 0.12, fx: 0, fz: 0.15, sink: 0.27, bend: [[0.84, 0.32], [0.56, 0.36]],
+  arms: { crease: y => y >= 0 ? 0.228 - 0.17 * y : 0.25, top: 0.46, bottom: -0.32, shoulder: [0.19, 0.42], elbow: [0.215, 0.12], lift: 1.2, bendUp: 0.05, inward: 0.3 }
+});
+// Joseph stands just behind the manger with his staff, head bowed toward the child (mirrored so the staff is in his far hand)
+figure('shepherd-character', { h: 1.8, x: 0.25, z: -0.78, fx: 0.05, fz: 0.3, bend: [[0.84, 0.42], [0.58, 0.1]], mirror: true });
+// the child lies in the manger, face up
 const manger = new THREE.Group(); scene.add(manger);
+const baby = figure('realistic-newborn-baby', { h: 0.5, center: true, parent: manger, onload: m => m.traverse(o => { if (o.isMesh && o.material.map) recolor(o, (r, g, b) => g > r + 18 && b > r + 8) }) });
+baby.position.set(0, 1.06, 0); baby.rotation.y = Math.PI / 2; baby.userData.pivot.rotation.set(-Math.PI / 2, -0.6, 0);
 {
   // the stable model has its own X-legged manger full of hay, centred here; the child lies in it
   // the baby lies along the manger, head toward -x, face up
   // (its knit cap is recoloured from mint to undyed cloth)
-  const baby = figure('realistic-newborn-baby', { h: 0.5, center: true, parent: manger, onload: m => m.traverse(o => { if (o.isMesh && o.material.map) recolor(o, (r, g, b) => g > r + 18 && b > r + 8) }) });
-  baby.position.set(0, 1.06, 0); baby.rotation.y = Math.PI / 2; baby.userData.pivot.rotation.set(-Math.PI / 2, -0.6, 0);
   const g = glow('#ffd28a', 2.6, 0.6); g.position.set(-0.1, 1.15, 0); manger.add(g); manger.userData.glow = g;
 }
 const childLight = new THREE.PointLight('#ffc27a', 6, 0, 2); childLight.position.set(0, 1.7, 0.6);
@@ -499,7 +542,7 @@ scene.traverse(o => { if (o.isMesh && !o.userData.fx && !o.userData.noCast) { o.
 // ---------- views ----------
 const VIEWS = {
   stable: { p: V(12, 5, 19), t: V(0, 2.8, 0), q: 'And she brought forth her firstborn son, and wrapped him in swaddling clothes, and laid him in a manger; because there was no room for them in the inn.', r: 'Luke 2:7' },
-  manger: { p: V(0.7, 2.05, 3.2), t: V(-0.1, 0.95, 0), q: 'For unto you is born this day in the city of David a Saviour, which is Christ the Lord.', r: 'Luke 2:11' },
+  manger: { p: V(0.15, 1.9, 3.4), t: V(-0.15, 0.95, -0.1), q: 'For unto you is born this day in the city of David a Saviour, which is Christ the Lord.', r: 'Luke 2:11' },
   shepherds: { p: V(-11.5, 3.2, 11), t: V(-5.8, 2.0, 3.0), q: 'And there were in the same country shepherds abiding in the field, keeping watch over their flock by night.', r: 'Luke 2:8' },
   magi: { p: V(0.6, 2.0, 7.6), t: V(3.6, 1.2, 3.1), q: 'And when they had opened their treasures, they presented unto him gifts; gold, and frankincense, and myrrh.', r: 'Matthew 2:11' },
   star: { p: V(3, 1.2, 13), t: V(0, 8, -8), q: 'The star, which they saw in the east, went before them, till it came and stood over where the young child was.', r: 'Matthew 2:9' },
