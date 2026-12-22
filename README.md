@@ -10,10 +10,11 @@ An interactive 3D nativity scene built with [three.js](https://threejs.org): a w
 - Buttons (or keys 1–5) jump to Stable, Manger, Shepherds, Magi and Star views
 - "Drift" toggles slow auto-rotation
 
-Figures are sculpted in code (bodies, hands, draped robes). The men's faces use a photo-scanned head.
+The people and animals are free CC0 models; the stable, manger, sky, star and lighting are built in code.
 
 ## Credits
 
-- Head scan: "Infinite, 3D Head Scan" by Lee Perry-Smith, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Files in `models/head/`, obtained from the [three.js repository](https://github.com/mrdoob/three.js/tree/r160/examples/models/gltf/LeePerrySmith). Fitted to the figures (shoulders trimmed, tinted per skin tone).
+- Figures and animals: free models from [Mint.gg](https://mint.gg/free-3d-models), CC0 1.0. Files in `models/mint/`.
+- Ground: "Dry Ground Rocks" by Rob Tuytel, [Poly Haven](https://polyhaven.com/a/dry_ground_rocks), CC0 1.0. Files in `models/ground/`.
 
-It's a single `index.html` with no build step; three.js loads from a CDN. Open it through any web server to run it locally.
+It's one `index.html` (plus the `models/` folder) with no build step; three.js loads from a CDN. Open it through any web server to run it locally.
