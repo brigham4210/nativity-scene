@@ -328,14 +328,37 @@ function recolor(mesh, test) {
   const t = new THREE.CanvasTexture(c); t.flipY = mesh.material.map.flipY; t.colorSpace = mesh.material.map.colorSpace;
   mesh.material = mesh.material.clone(); mesh.material.map = t;
 }
+// bend a standing model forward (toward +z) above a given fraction of its height, easing in over a band
+// so there's no crease: [[at, angle], ...] from the highest joint down (e.g. neck, then waist)
+function bendModel(obj, bends) {
+  obj.traverse(m => {
+    if (!m.isMesh) return;
+    const g = m.geometry = m.geometry.clone(), p = g.attributes.position, n = g.attributes.normal;
+    g.computeBoundingBox(); const { min, max } = g.boundingBox, hgt = max.y - min.y;
+    for (const [at, ang] of bends) {
+      const py = min.y + at * hgt, band = 0.12 * hgt;
+      let pz = 0, c = 0; // pivot depth: average z of vertices near the joint
+      for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - py) < 0.02 * hgt) { pz += p.getZ(i); c++; }
+      pz = c ? pz / c : 0;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i); if (y <= py) continue;
+        const a = ang * Math.min(1, (y - py) / band), ca = Math.cos(a), sa = Math.sin(a), dy = y - py, dz = p.getZ(i) - pz;
+        p.setY(i, py + dy * ca - dz * sa); p.setZ(i, pz + dy * sa + dz * ca);
+        if (n) { const ny = n.getY(i), nz = n.getZ(i); n.setY(i, ny * ca - nz * sa); n.setZ(i, ny * sa + nz * ca); }
+      }
+    }
+    p.needsUpdate = true; if (n) n.needsUpdate = true; g.computeBoundingBox(); g.computeBoundingSphere();
+  });
+}
 // a model at real size: h = height in metres; it stands on the ground facing (fx, fz)
-function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, center = false, parent, onload } = {}) {
+function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend, mirror = false, center = false, parent, onload } = {}) {
   const g = new THREE.Group();
   if (parent) { parent.add(g); g.position.set(x, 0, z); } else place(g, x, z, fx, fz);
-  const pivot = new THREE.Group(); pivot.rotation.y = yaw; g.add(pivot); g.userData.pivot = pivot;
+  const pivot = new THREE.Group(); pivot.rotation.y = yaw; if (mirror) pivot.scale.x = -1; g.add(pivot); g.userData.pivot = pivot;
   loadModel(name).then(src => {
     const m = src.clone(true);
     if (trim) trimBelow(m, trim);
+    if (bend) bendModel(m, bend);
     const box = new THREE.Box3().setFromObject(m), k = h / (box.max.y - box.min.y);
     m.scale.setScalar(k);
     m.position.set(-(box.min.x + box.max.x) / 2 * k, center ? -(box.min.y + box.max.y) / 2 * k : -box.min.y * k, -(box.min.z + box.max.z) / 2 * k);
@@ -345,8 +368,9 @@ function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, cent
 }
 
 // the holy family
-figure('palestinian-woman-in-embroidered-dress', { h: 1.62, x: -1.05, z: 0.75, fx: 0, fz: 0 });
-figure('shepherd-character', { h: 1.8, x: 1.15, z: 0.55, fx: 0, fz: 0 });
+// Mary bows over the child's head, gazing down at him; Joseph leans in on his staff from the other side
+figure('palestinian-woman-in-embroidered-dress', { h: 1.62, x: -0.95, z: 0.55, fx: -0.25, fz: 0, bend: [[0.84, 0.35], [0.56, 0.38]] });
+figure('shepherd-character', { h: 1.8, x: 0.85, z: -0.5, fx: -0.1, fz: 0.05, bend: [[0.84, 0.28], [0.58, 0.1]], mirror: true }); // mirrored so the staff is in his far hand
 
 // the child in the manger
 const manger = new THREE.Group(); scene.add(manger);
