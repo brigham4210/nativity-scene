@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Nativity</title>
-<meta name="claude:search" content="An interactive 3D nativity scene built with three.js: a wooden stable at night under the Star of Bethlehem, with realistic models of Mary, Joseph and the newborn in the manger, an ox and donkey, shepherds with their flock by a campfire, three kings with a camel, and an angel appearing to the shepherds. Drag to orbit, zoom, and jump between views with short scripture captions. A Christmas crèche or manger scene.">
+<meta name="claude:search" content="An interactive 3D nativity scene built with three.js: a wooden stable at night under the Star of Bethlehem, with realistic models of Mary, Joseph and the newborn in the manger, an ox and donkey, shepherds with their flock by a campfire, three wise men with a camel, and an angel appearing to the shepherds. Drag to orbit, zoom, and jump between views with short scripture captions. A Christmas crèche or manger scene.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -489,10 +489,10 @@ const fire = new THREE.Group(); fire.position.set(-7.2, H(-7.2, 1.8), 1.8); scen
   fire.userData = { flame, fg, fl };
 }
 
-// the magi, with their gifts laid before the child
-figure('king-in-royal-robes', { h: 1.85, x: 2.9, z: 4.5, fx: 0, fz: 0 });
-figure('african-king-in-royal-robes', { h: 1.88, x: 4.1, z: 5.2, fx: 0, fz: 0 });
-figure('indian-maharaja-king', { h: 1.85, x: 4.7, z: 3.9, fx: 0, fz: 0 });
+// the magi, "wise men from the east" (Matthew 2:1): robed scholars and travellers, not kings; their gifts lie before the child
+figure('mongolian-man-in-deel', { h: 1.78, x: 2.9, z: 4.5, fx: 0, fz: 0 });
+figure('imam-in-robe-and-turban', { h: 1.76, x: 4.1, z: 5.2, fx: 0, fz: 0 });
+figure('arab-sheikh-in-bisht', { h: 1.82, x: 4.7, z: 3.9, fx: 0, fz: 0 });
 figure('dromedary-camel', { h: 2.0, x: 7.8, z: 3.4, fx: 3, fz: -2 });
 {
   const gold = new THREE.MeshPhysicalMaterial({ color: '#e0b04a', metalness: 1, roughness: 0.28 }), jar = new THREE.MeshPhysicalMaterial({ color: '#e6dccb', roughness: 0.25, clearcoat: 0.6 });
