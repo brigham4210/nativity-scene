@@ -426,10 +426,10 @@ function figure(name, { h, x = 0, z = 0, fx = 0, fz = 0, yaw = 0, trim = 0, bend
 
 // the holy family
 const MANGER_LOW = 0.7; // the manger's height scale (its hay sits at 1.02 m before squashing)
-// Mary kneels at the manger's side, bowed over the child with her hands reaching in to him
+// Mary kneels at the manger's end, bowed over the child, her hands cradling his head and shoulders
 const mary = figure('palestinian-woman-in-embroidered-dress', {
-  h: 1.62, x: -0.74, z: 0.1, fx: 0, fz: 0.1, sink: 0.3, bend: [[0.84, 0.32], [0.56, 0.46]],
-  arms: { crease: y => y >= 0 ? 0.228 - 0.17 * y : 0.25, top: 0.46, bottom: -0.27, shoulder: [0.19, 0.42], elbow: [0.215, 0.12], lift: 1.05, bendUp: 0.05, inward: 0.32,
+  h: 1.62, x: -0.6, z: 0.02, fx: 0, fz: 0.02, sink: 0.3, bend: [[0.84, 0.32], [0.56, 0.46]],
+  arms: { crease: y => y >= 0 ? 0.228 - 0.17 * y : 0.25, top: 0.46, bottom: -0.27, shoulder: [0.19, 0.42], elbow: [0.215, 0.12], lift: 1.36, bendUp: 0.24, inward: 0.66,
     patch: m => { // the model has no robe surface under her arms, so cover each side where the arm hung
       const cloth = new THREE.MeshStandardMaterial({ color: '#2a1a19', roughness: 0.95 });
       for (const sx of [-1, 1]) {
@@ -444,7 +444,7 @@ figure('shepherd-character', { h: 1.8, x: 0.25, z: -0.78, fx: 0.05, fz: 0.3, ben
 // the child lies in the manger, face up
 const manger = new THREE.Group(); scene.add(manger);
 const baby = figure('realistic-newborn-baby', { h: 0.5, center: true, parent: manger, onload: m => m.traverse(o => { if (o.isMesh && o.material.map) recolor(o, (r, g, b) => g > r + 18 && b > r + 8) }) });
-baby.position.set(0, 1.02 * MANGER_LOW + 0.04, 0); baby.rotation.y = Math.PI / 2; baby.userData.pivot.rotation.set(-Math.PI / 2, -0.6, 0);
+baby.position.set(-0.08, 1.02 * MANGER_LOW + 0.04, 0); baby.rotation.y = Math.PI / 2; baby.userData.pivot.rotation.set(-Math.PI / 2, -0.6, 0);
 {
   // the stable model has its own X-legged manger full of hay, centred here; the child lies in it
   // the baby lies along the manger, head toward -x, face up
